@@ -19,13 +19,13 @@ class ScrollingDigit:
         self.target_value = 0
         self.scroll_offset = 0.0  # For smooth animation
         
-        # Create rectangle background for this digit
+        # Create background for digit
         self.bg = canvas.create_rectangle(
             x, y, x + width, y + height,
             fill=bg_color, outline="#444444", width=1
         )
         
-        # Create text items for previous, current, and next digit
+        # Create numbers for scrolling
         self.text_ids = []
         for i in range(3):
             text_id = canvas.create_text(
@@ -38,9 +38,11 @@ class ScrollingDigit:
             )
             self.text_ids.append(text_id)
     
-    def set_value(self, value):
+    ## 
+    def set_value(self, value): 
         self.target_value = value % 10
-        
+
+    ## Update animation    
     def update(self):
         if self.target_value != self.current_value:
             # Scroll towards target
@@ -52,6 +54,7 @@ class ScrollingDigit:
                 self.current_value = self.target_value
         
         self.draw()
+    
     
     def draw(self):
         prev_digit = (self.current_value - 1) % 10
@@ -268,48 +271,52 @@ class Odometer:
 
 class Dashboard:
     def __init__(self, listen_port=5005):
+        ## Initialize dashboard variables
         self.rpm = 800
         self.speed = 0.0
         self.oil_temp = 235.0
         self.fuel_level = 200.0
         self.running = True
 
-        self.rpm_display = 800.0
-        self.speed_display = 0.0
-        self.oil_temp_display = 235.0
-        self.fuel_level_display = 200.0
-        self.mileage_display = 160.0
+        ## Initialize display variables
+        self.rpm_display = self.rpm
+        self.speed_display = self.speed
+        self.oil_temp_display = self.oil_temp
+        self.fuel_level_display = self.fuel_level
+        self.mileage_display = 200.0
 
+        ## Initialize indicator variables
         self.left_turn = False
         self.right_turn = False
         self.blink_state = False
         self.blink_counter = 0
 
-        # Warning indicators
+        # Initialize lower indicators
         self.brake_lining = False
         self.anti_lock = False
         self.brake = False
         self.park_brake = False
         self.oil = False
         self.battery = False
-        
-        # Additional lower box indicators
         self.fog_lights = False
         self.high_beams = False
         
-        # Configuration: Set to True to use trip odometer for fuel consumption
-        self.use_trip_for_fuel = False
-        self.max_trip_miles = 300.0  # Miles per full tank
 
+        self.use_trip_for_fuel = False # Use trip odometer for fuel calculations
+        self.max_trip_miles = 300.0  # Tank size (miles)
+
+        # Set up UDP socket
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", listen_port))
         self.sock.settimeout(0.1)
         
+        # Set up Tkinter window
         self.root = tk.Tk()
         self.root.title("Vehicle Dashboard")
         self.root.configure(bg="black")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         
+        ## Load and scale background
         try:
             self.bg_image = Image.open("pic.png")
             
@@ -320,15 +327,9 @@ class Dashboard:
             scale_height = screen_height / self.bg_image.height
             self.scale_factor = min(scale_width, scale_height)
             
-            print(f"Original image size: {self.bg_image.width}x{self.bg_image.height}")
-            print(f"Screen size: {screen_width}x{screen_height}")
-            print(f"Scale factor: {self.scale_factor:.3f}")
-            
             new_width = int(self.bg_image.width * self.scale_factor)
             new_height = int(self.bg_image.height * self.scale_factor)
             self.bg_image = self.bg_image.resize((new_width, new_height), Image.LANCZOS)
-            
-            print(f"Scaled image size: {new_width}x{new_height}")
             
             self.bg_photo = ImageTk.PhotoImage(self.bg_image)
             
@@ -362,13 +363,14 @@ class Dashboard:
             self.canvas.pack()
             
             self.canvas.create_image(0, 0, anchor="nw", image=self.bg_photo)
-            
+
         except Exception as e:
-            print(f"Error loading dashboard image: {e}")
-            print("Make sure 'pic.png' is in the same directory")
+            print(f"Couldn't load image: {e}")
             self.root.destroy()
             return
         
+        ## Gauge paramters
+        ## Speed
         self.speed_center_x = 410
         self.speed_center_y = 245
         self.speed_radius = int(640 * self.scale_factor)
@@ -376,6 +378,7 @@ class Dashboard:
         self.speed_max_angle = 50
         self.speed_max_value = 160
         
+        ## RPM
         self.rpm_center_x = 959
         self.rpm_center_y = 245
         self.rpm_radius = int(640 * self.scale_factor)
@@ -383,6 +386,7 @@ class Dashboard:
         self.rpm_max_angle = 24
         self.rpm_max_value = 7000
 
+        ## Oil Temp
         self.oil_temp_center_x = 686
         self.oil_temp_center_y = 185
         self.oil_temp_radius = int(265 * self.scale_factor)
@@ -390,6 +394,7 @@ class Dashboard:
         self.oil_temp_max_angle = 319
         self.oil_temp_max_value = 285
 
+        ## Fuel Level
         self.fuel_level_center_x = 686
         self.fuel_level_center_y = 375
         self.fuel_level_radius = int(265 * self.scale_factor)
@@ -397,7 +402,7 @@ class Dashboard:
         self.fuel_level_max_angle = 350
         self.fuel_level_max_value = 285
 
-        # Mileage gauge (bottom right)
+        ## Mileage
         self.mileage_center_x = 959
         self.mileage_center_y = 250
         self.mileage_radius = 133
@@ -406,7 +411,7 @@ class Dashboard:
         self.mileage_min_value = 150
         self.mileage_max_value = 160
         
-        # Initialize needle IDs to None
+        # Create needles
         self.speed_needle = None
         self.rpm_needle = None
         self.oil_temp_needle = None
@@ -417,7 +422,7 @@ class Dashboard:
         self.left_blinker = None
         self.right_blinker = None
         
-        # Initialize box IDs
+        # Create boxes
         self.box1 = None
         self.box2 = None
         self.box3 = None
@@ -431,43 +436,44 @@ class Dashboard:
         self.blockbox1 = None
         self.blockbox2 = None
         
-        # Draw STATIC elements once (these never change)
+        # Draw static elements
         self.draw_static_elements()
         
-        # Create needles once
-        ##self.create_needles()
-        
-        # Create regular odometer
+        # Create odometer
         odometer_x = self.speed_center_x
-        odometer_y = 187  # 80 pixels above center
+        odometer_y = 187  
         self.odometer = Odometer(self.canvas, odometer_x, odometer_y)
         
-        # Create trip odometer (positioned below speed gauge center cap)
+        # Create trip odometer 
         trip_x = self.speed_center_x + 10
         trip_y = self.speed_center_y + 28  # Below the center cap
         self.trip_odometer = TripOdometer(self.canvas, trip_x, trip_y)
+        
+        ## Create needles
         self.create_needles()
 
-        # Load saved odometer value (regular odometer persists)
+        # Load miles from odometer.txt to odometer
         self.load_odometer()
         
-        # Trip odometer always starts at 0
+        # Set trip odometer to 0
         self.trip_odometer.reset()
         
-        # Start UDP listener thread
+        # Start UDP listener
         self.udp_thread = threading.Thread(target=self.udp_listener, daemon=True)
         self.udp_thread.start()
         
-        # Start update loop
+        # Update display
         self.update_display()
-        
+
+    ## Listen for UDP packets   
     def udp_listener(self):
         while self.running:
             try:
                 data, addr = self.sock.recvfrom(1024)
                 snapshot = json.loads(data.decode())
                 
-                # Update values from snapshot
+                # Update values
+                ## CAN values
                 if "rpm" in snapshot:
                     self.rpm = snapshot["rpm"]
                 if "speed" in snapshot:
@@ -476,12 +482,14 @@ class Dashboard:
                     self.oil_temp = snapshot["oil_temp"]
                 if "fuel_level" in snapshot:
                     self.fuel_level = snapshot["fuel_level"]
+                
+                ## Blinkers
                 if "left_turn" in snapshot:
                     self.left_turn = snapshot["left_turn"]
                 if "right_turn" in snapshot:
                     self.right_turn = snapshot["right_turn"]
-                    
-                # Warning indicators
+                
+                ## Lower indicators
                 if "brake_lining" in snapshot:
                     self.brake_lining = snapshot["brake_lining"]
                 if "anti_lock" in snapshot:
@@ -494,8 +502,6 @@ class Dashboard:
                     self.oil = snapshot["oil"]
                 if "battery" in snapshot:
                     self.battery = snapshot["battery"]
-                
-                # Additional indicators
                 if "fog_lights" in snapshot:
                     self.fog_lights = snapshot["fog_lights"]
                 if "high_beams" in snapshot:
@@ -511,32 +517,32 @@ class Dashboard:
             except Exception as e:
                 print(f"UDP Error: {e}")
     
+    ## Convert needle angle to coordinates
     def angle_to_coords(self, center_x, center_y, radius, angle_deg):
         angle_rad = math.radians(angle_deg)
         x = center_x + radius * math.cos(angle_rad)
         y = center_y + radius * math.sin(angle_rad)
         return x, y
     
+    ## Convert values to angles
     def value_to_angle(self, value, min_val, max_val, min_angle, max_angle):
-        # Clamp value to range
+        
         value = max(min_val, min(value, max_val))
         
-        # Calculate proportion
         proportion = (value - min_val) / (max_val - min_val)
         
-        # Calculate angle (accounting for wraparound)
         angle_range = max_angle - min_angle
         if angle_range < 0:
             angle_range += 360
         
         angle = min_angle + (proportion * angle_range)
         
-        # Normalize angle
         if angle < 0:
             angle += 360
         
         return angle
     
+    ## Create rounded rectangles (lower box backgrounds)
     def rounded_rectangle(self, canvas, x1, y1, x2, y2, r, **kwargs):
         points = [
             x1+r, y1,
@@ -554,20 +560,21 @@ class Dashboard:
         ]
         return canvas.create_polygon(points, smooth=True, **kwargs)
 
-    
+    ## Draw static elements
     def draw_static_elements(self):
-        """Draw elements that never change - only called ONCE in __init__"""
-        # Draw boxes (static - these never change)
+
+        ## Mileage boxes
         self.box1 = self.canvas.create_rectangle(625, 227, 748, 235, fill="black", outline="black", width=2)
-        self.box2 = self.canvas.create_rectangle(625, 227, 612, 235, fill="black", outline="black", width=2)
-        self.box3 = self.canvas.create_rectangle(642, 227, 629, 235, fill="black", outline="black", width=2)
-        self.box4 = self.canvas.create_rectangle(659, 227, 646, 235, fill="black", outline="black", width=2)
-        self.box5 = self.canvas.create_rectangle(676, 227, 663, 235, fill="black", outline="black", width=2)
-        self.box6 = self.canvas.create_rectangle(693, 227, 680, 235, fill="black", outline="black", width=2)
-        self.box7 = self.canvas.create_rectangle(710, 227, 697, 235, fill="black", outline="black", width=2)
-        self.box8 = self.canvas.create_rectangle(727, 227, 714, 235, fill="black", outline="black", width=2)
-        self.box9 = self.canvas.create_rectangle(744, 227, 731, 235, fill="black", outline="black", width=2)
-        self.box10 = self.canvas.create_rectangle(761, 227, 748, 235, fill="black", outline="black", width=2)
+        self.box2 = self.canvas.create_rectangle(625, 227, 612, 235, fill="darkgreen", outline="darkgreen", width=2)
+        self.box3 = self.canvas.create_rectangle(642, 227, 629, 235, fill="darkgreen", outline="darkgreen", width=2)
+        self.box4 = self.canvas.create_rectangle(659, 227, 646, 235, fill="darkgreen", outline="darkgreen", width=2)
+        self.box5 = self.canvas.create_rectangle(676, 227, 663, 235, fill="darkgreen", outline="darkgreen", width=2)
+        self.box6 = self.canvas.create_rectangle(693, 227, 680, 235, fill="darkgreen", outline="darkgreen", width=2)
+        self.box7 = self.canvas.create_rectangle(710, 227, 697, 235, fill="#C9A000", outline="#C9A000", width=2)
+        self.box8 = self.canvas.create_rectangle(727, 227, 714, 235, fill="darkred", outline="darkred", width=2)
+        self.box9 = self.canvas.create_rectangle(744, 227, 731, 235, fill="darkred", outline="darkred", width=2)
+        self.box10 = self.canvas.create_rectangle(761, 227, 748, 235, fill="darkred", outline="darkred", width=2)
+
         
         # Lower boxes
         self.bottom_right_box = self.rounded_rectangle(self.canvas, 860, 420, 1130, 455, 10, fill = "black")
@@ -590,7 +597,7 @@ class Dashboard:
         self.extra_box4 = self.canvas.create_rectangle(427, 420, 466, 455, fill="black", outline="black", width=0)
         self.high_beams_box = self.canvas.create_rectangle(472, 420, 511, 455, fill="black", outline="black", width=0)
 
-        # Right side text labels
+        # Lower right text labels
         self.brake_lining_text1 = self.canvas.create_text(883, 432, text="BRAKE", fill="white", font=("Arial", 10, "bold"))
         self.brake_lining_text2 = self.canvas.create_text(883, 443, text="LINING", fill="white", font=("Arial", 10, "bold"))
         self.anti_lock_text1 = self.canvas.create_text(927, 432, text=" ANTI-", fill="white", font=("Arial", 10, "bold"))
@@ -598,122 +605,104 @@ class Dashboard:
         self.brake_text = self.canvas.create_text(972, 437, text="BRAKE", fill="white", font=("Arial", 10, "bold"))
         self.park_brake_text = self.canvas.create_text(1018, 438, text=" PARK\nBRAKE", fill="white", font=("Arial", 10, "bold"))
         
-        # Icon images
+        # Icons
         self.canvas.create_image(1045, 425, anchor="nw", image=self.tank_photo)
         self.canvas.create_image(1093, 429, anchor="nw", image=self.battery_photo)
         self.canvas.create_image(388, 429, anchor="nw", image=self.fog_lights_photo)
         self.canvas.create_image(478, 429, anchor="nw", image=self.high_beams_photo)
 
-    
+    ## Create needles that can be rotated
     def create_needle_polygon(self, center_x, center_y, length, width, angle_deg, has_tail=True, rotate_at_end=False):
-        """Create a pentagon-shaped needle polygon that rotates around its base
-        
-        The needle shape:
-        - Rectangle body (4 points)
-        - Triangle point at the tip (1 point)
-        - Optional tail extending backwards from center
-        
-        Args:
-            has_tail: If True, creates tail behind center. If False, starts at center.
-            rotate_at_end: If True, needle rotates about its end point (for mileage gauge)
-        """
+       
         angle_rad = math.radians(angle_deg)
         
-        # Needle dimensions
         if has_tail:
-            tail_length = length * 0.15  # Small tail behind center point
+            tail_length = length * 0.25  
         else:
-            tail_length = 0  # No tail, starts at center
+            tail_length = 0  
             
-        base_width = width  # Width of the rectangular body
-        point_length = length * 0.95  # Where the triangle point starts (95% = shorter triangle)
+        base_width = width  
+        point_length = length * 0.95  
         
-        # Calculate perpendicular angle for width
         perp_angle = angle_rad + math.pi / 2
         
         if rotate_at_end:
-            # Special case: needle rotates about its end point (back end)
-            # The "center" is actually at the back of the needle
             
-            # Base of rectangle (at rotation point - the back end)
             base_left_x = center_x + base_width/2 * math.cos(perp_angle)
             base_left_y = center_y + base_width/2 * math.sin(perp_angle)
             base_right_x = center_x - base_width/2 * math.cos(perp_angle)
             base_right_y = center_y - base_width/2 * math.sin(perp_angle)
             
-            # Where triangle point begins (end of rectangle)
             point_left_x = center_x + point_length * math.cos(angle_rad) + base_width/2 * math.cos(perp_angle)
             point_left_y = center_y + point_length * math.sin(angle_rad) + base_width/2 * math.sin(perp_angle)
             point_right_x = center_x + point_length * math.cos(angle_rad) - base_width/2 * math.cos(perp_angle)
             point_right_y = center_y + point_length * math.sin(angle_rad) - base_width/2 * math.sin(perp_angle)
             
-            # Tip of the needle
             tip_x = center_x + length * math.cos(angle_rad)
             tip_y = center_y + length * math.sin(angle_rad)
             
-            # Return pentagon: base_left, point_left, tip, point_right, base_right
             return [base_left_x, base_left_y, point_left_x, point_left_y, tip_x, tip_y,
                     point_right_x, point_right_y, base_right_x, base_right_y]
         
         elif has_tail:
-            # 5 points for needle with tail: tail-left, tail-right, point-left, tip, point-right
             
-            # Tail end (behind center)
             tail_left_x = center_x - tail_length * math.cos(angle_rad) + base_width/2 * math.cos(perp_angle)
             tail_left_y = center_y - tail_length * math.sin(angle_rad) + base_width/2 * math.sin(perp_angle)
             tail_right_x = center_x - tail_length * math.cos(angle_rad) - base_width/2 * math.cos(perp_angle)
             tail_right_y = center_y - tail_length * math.sin(angle_rad) - base_width/2 * math.sin(perp_angle)
             
-            # Where triangle point begins (end of rectangle)
             point_left_x = center_x + point_length * math.cos(angle_rad) + base_width/2 * math.cos(perp_angle)
             point_left_y = center_y + point_length * math.sin(angle_rad) + base_width/2 * math.sin(perp_angle)
             point_right_x = center_x + point_length * math.cos(angle_rad) - base_width/2 * math.cos(perp_angle)
             point_right_y = center_y + point_length * math.sin(angle_rad) - base_width/2 * math.sin(perp_angle)
             
-            # Tip of the needle
             tip_x = center_x + length * math.cos(angle_rad)
             tip_y = center_y + length * math.sin(angle_rad)
             
-            # Return pentagon: tail_left, point_left, tip, point_right, tail_right
             return [tail_left_x, tail_left_y, point_left_x, point_left_y, tip_x, tip_y, 
                     point_right_x, point_right_y, tail_right_x, tail_right_y]
         else:
-            # 5 points for needle without tail: base-left, base-right, point-right, tip, point-left
             
-            # Base of rectangle (at center)
             base_left_x = center_x + base_width/2 * math.cos(perp_angle)
             base_left_y = center_y + base_width/2 * math.sin(perp_angle)
             base_right_x = center_x - base_width/2 * math.cos(perp_angle)
             base_right_y = center_y - base_width/2 * math.sin(perp_angle)
             
-            # Where triangle point begins (end of rectangle)
             point_left_x = center_x + point_length * math.cos(angle_rad) + base_width/2 * math.cos(perp_angle)
             point_left_y = center_y + point_length * math.sin(angle_rad) + base_width/2 * math.sin(perp_angle)
             point_right_x = center_x + point_length * math.cos(angle_rad) - base_width/2 * math.cos(perp_angle)
             point_right_y = center_y + point_length * math.sin(angle_rad) - base_width/2 * math.sin(perp_angle)
             
-            # Tip of the needle
             tip_x = center_x + length * math.cos(angle_rad)
             tip_y = center_y + length * math.sin(angle_rad)
             
-            # Return pentagon: base_left, point_left, tip, point_right, base_right
             return [base_left_x, base_left_y, point_left_x, point_left_y, tip_x, tip_y,
                     point_right_x, point_right_y, base_right_x, base_right_y]
     
+    ## Create intial needles
     def create_needles(self):
-        """Create needle objects once - called ONCE in __init__"""
+        ## Needle Template
         base_needle_width = max(6, int(8 * self.scale_factor))
         
-        self.rpm_block = self.canvas.create_oval(861, 345, 1058.75, 236, fill="black", outline="black", width=2)
+        ## Mileage Needle
+        initial_points = self.create_needle_polygon(
+            self.mileage_center_x, self.mileage_center_y,
+            self.mileage_radius, base_needle_width * 0.5, 0, has_tail=False, rotate_at_end=True
+        )
+        self.mileage_needle = self.canvas.create_polygon(
+            initial_points,
+            fill="white",
+            outline="white",
+            smooth=False
+        )
         
-        self.blockbox1 = self.canvas.create_rectangle(610, 174, 765, 200, fill="#212123", outline="#212123", width=2)
+        ## Block Mileage Needle
+        self.rpm_block = self.canvas.create_oval(861, 345, 1058.75, 236, fill="black", outline="black", width=2)
 
-        self.blockbox2 = self.canvas.create_rectangle(610, 360, 765, 400, fill="#212123", outline="#212123", width=2)
-
-        # Create center caps FIRST (so they're below the needles)
+        ## Center Caps
         cap_radius = 15
         cap_width = 2
-        
+
         self.center_cap_one = self.canvas.create_oval(
             self.speed_center_x - cap_radius, self.speed_center_y - cap_radius,
             self.speed_center_x + cap_radius, self.speed_center_y + cap_radius,
@@ -726,25 +715,12 @@ class Dashboard:
             fill="#333333", outline="#333333", width=cap_width
         )
         
-        # NOW create needles (they will appear on top of center caps)
-        
-        # Create mileage needle as polygon (rotates at end point, no tail)
-        initial_points = self.create_needle_polygon(
-            self.mileage_center_x, self.mileage_center_y,
-            self.mileage_radius, base_needle_width * 0.5, 0, has_tail=False, rotate_at_end=True
-        )
-        self.mileage_needle = self.canvas.create_polygon(
-            initial_points,
-            fill="white",
-            outline="white",
-            smooth=False
-        )
-        
-        # Create speed needle as polygon (with tail)
+        ## Speed Needle
         initial_points = self.create_needle_polygon(
             self.speed_center_x, self.speed_center_y,
             self.speed_radius, base_needle_width, 0, has_tail=True
         )
+
         self.speed_needle = self.canvas.create_polygon(
             initial_points,
             fill="white",
@@ -752,7 +728,7 @@ class Dashboard:
             smooth=False
         )
 
-        # Create RPM needle as polygon (with tail)
+        ## RPM Needle
         initial_points = self.create_needle_polygon(
             self.rpm_center_x, self.rpm_center_y,
             self.rpm_radius, base_needle_width, 0, has_tail=True
@@ -764,10 +740,10 @@ class Dashboard:
             smooth=False
         )
 
-        # Create oil temp needle as polygon (NO tail - just pointed needle)
+        ## Oil Temp Needle
         initial_points = self.create_needle_polygon(
             self.oil_temp_center_x, self.oil_temp_center_y,
-            self.oil_temp_radius, base_needle_width * 0.7, 0, has_tail=False
+            self.oil_temp_radius, base_needle_width * 0.2, 0, has_tail=False
         )
         self.oil_temp_needle = self.canvas.create_polygon(
             initial_points,
@@ -776,10 +752,12 @@ class Dashboard:
             smooth=False
         )
 
-        # Create fuel level needle as polygon (NO tail - just pointed needle)
+        self.blockbox1 = self.canvas.create_rectangle(610, 174, 765, 200, fill="#212123", outline="#212123", width=2)
+
+        ## Fuel Level Needle
         initial_points = self.create_needle_polygon(
             self.fuel_level_center_x, self.fuel_level_center_y,
-            self.fuel_level_radius, base_needle_width * 0.7, 0, has_tail=False
+            self.fuel_level_radius, base_needle_width * 0.4, 0, has_tail=False
         )
         self.fuel_level_needle = self.canvas.create_polygon(
             initial_points,
@@ -787,8 +765,10 @@ class Dashboard:
             outline="white",
             smooth=False
         )
+
+        self.blockbox2 = self.canvas.create_rectangle(610, 360, 765, 400, fill="#212123", outline="#212123", width=2)
         
-        # Create turn signal arrows (will update colors)
+        ## Blinkers
         self.left_blinker = self.canvas.create_polygon(
             647, 256, 632, 256, 632, 251, 618, 261, 632, 271, 632, 266, 647, 266,
             fill="black", outline="white", width=1
@@ -798,21 +778,56 @@ class Dashboard:
             725, 256, 740, 256, 740, 251, 754, 261, 740, 271, 740, 266, 725, 266,
             fill="black", outline="white", width=1
         )
+
+        ## Red 55 Tick Mark
+        speed_55_angle = self.value_to_angle(15, 0, 300, self.speed_min_angle, self.speed_max_angle)
+        angle_rad = math.radians(speed_55_angle)
+        
+        tick_inner_radius = self.speed_radius   
+        tick_outer_radius = self.speed_radius + 23 
+        tick_width = 4  
+        
+        inner_x = self.speed_center_x + tick_inner_radius * math.cos(angle_rad)
+        inner_y = self.speed_center_y - tick_inner_radius * math.sin(angle_rad)
+        outer_x = self.speed_center_x + tick_outer_radius * math.cos(angle_rad)
+        outer_y = self.speed_center_y - tick_outer_radius * math.sin(angle_rad)
+        
+        ## Background
+        self.speed_55_tick_background = self.canvas.create_line(
+            inner_x, inner_y, outer_x, outer_y,
+            fill="black",
+            width=tick_width,
+        )
     
+        speed_55_angle = self.value_to_angle(15, 0, 300, self.speed_min_angle, self.speed_max_angle)
+        angle_rad = math.radians(speed_55_angle)
+        
+        tick_inner_radius = self.speed_radius   
+        tick_outer_radius = self.speed_radius + 23 
+        tick_width = 2  
+        
+        inner_x = self.speed_center_x + tick_inner_radius * math.cos(angle_rad)
+        inner_y = self.speed_center_y - tick_inner_radius * math.sin(angle_rad)
+        outer_x = self.speed_center_x + tick_outer_radius * math.cos(angle_rad)
+        outer_y = self.speed_center_y - tick_outer_radius * math.sin(angle_rad)
+        
+
+        ## Red Tick
+        self.speed_55_tick = self.canvas.create_line(
+            inner_x, inner_y, outer_x, outer_y,
+            fill="red",
+            width=tick_width,
+        )
+    
+    ## Smoothly update needle positions
     def update_needles(self):
-        """Update needle positions using coords() - MUCH faster than delete/create"""
-        # Apply smoothing
         smoothing = 0.15
         self.rpm_display += (self.rpm - self.rpm_display) * smoothing
         self.speed_display += (self.speed - self.speed_display) * smoothing
         self.oil_temp_display += (self.oil_temp - self.oil_temp_display) * smoothing
         
-        # Update fuel level - choose between trip-based or UDP-based
         if self.use_trip_for_fuel:
-            # Trip-based fuel consumption
             trip_miles = self.trip_odometer.current_miles
-            
-            # Calculate fuel level inversely proportional to trip miles
             if trip_miles >= self.max_trip_miles:
                 target_fuel = 0.0
             else:
@@ -820,14 +835,12 @@ class Dashboard:
             
             self.fuel_level_display += (target_fuel - self.fuel_level_display) * smoothing
         else:
-            # Use UDP fuel level value
             self.fuel_level_display += (self.fuel_level - self.fuel_level_display) * smoothing
         
-        # Calculate mileage display value
         target_mileage = self.mileage_min_value + (self.speed_display / self.speed_max_value) * (self.mileage_max_value - self.mileage_min_value)
         self.mileage_display += (target_mileage - self.mileage_display) * smoothing
         
-        # Calculate angles
+        ## Calculate angles
         speed_angle = self.value_to_angle(
             self.speed_display, 0, self.speed_max_value,
             self.speed_min_angle, self.speed_max_angle
@@ -853,62 +866,59 @@ class Dashboard:
             self.mileage_min_angle, self.mileage_max_angle
         )
 
-        # Update needle polygons with new angles
+        
         base_needle_width = max(6, int(8 * self.scale_factor))
         
-        # Speed needle (with tail)
+        ## Speed Needle
         speed_points = self.create_needle_polygon(
             self.speed_center_x, self.speed_center_y,
             self.speed_radius, base_needle_width, speed_angle, has_tail=True
         )
         self.canvas.coords(self.speed_needle, *speed_points)
         
-        # RPM needle (with tail)
+        ## RPM Needle
         rpm_points = self.create_needle_polygon(
             self.rpm_center_x, self.rpm_center_y,
             self.rpm_radius, base_needle_width, rpm_angle, has_tail=True
         )
         self.canvas.coords(self.rpm_needle, *rpm_points)
         
-        # Oil temp needle (NO tail)
+        ## Oil Temp Needle
         oil_temp_points = self.create_needle_polygon(
             self.oil_temp_center_x, self.oil_temp_center_y,
-            self.oil_temp_radius, base_needle_width * 0.7, oil_temp_angle, has_tail=False
+            self.oil_temp_radius, base_needle_width * 0.4, oil_temp_angle, has_tail=False
         )
         self.canvas.coords(self.oil_temp_needle, *oil_temp_points)
         
-        # Fuel level needle (NO tail)
+        ## Fuel Level Needle
         fuel_level_points = self.create_needle_polygon(
             self.fuel_level_center_x, self.fuel_level_center_y,
-            self.fuel_level_radius, base_needle_width * 0.7, fuel_level_angle, has_tail=False
+            self.fuel_level_radius, base_needle_width * 0.4, fuel_level_angle, has_tail=False
         )
         self.canvas.coords(self.fuel_level_needle, *fuel_level_points)
         
-        # Mileage needle (rotates at end point, no tail)
+        ## Mileage Needle
         mileage_points = self.create_needle_polygon(
             self.mileage_center_x, self.mileage_center_y,
             self.mileage_radius, base_needle_width * 0.5, mileage_angle, has_tail=False, rotate_at_end=True
         )
         self.canvas.coords(self.mileage_needle, *mileage_points)
     
+    ## Update Blinkers
     def update_turn_signals(self):
-        """Update turn signal colors - using itemconfig instead of recreating"""
-        # Update blink state
         self.blink_counter += 1
         if self.blink_counter >= 15:
             self.blink_state = not self.blink_state
             self.blink_counter = 0
         
-        # Update colors using itemconfig - MUCH faster than delete/create
         left_color = "green" if (self.left_turn and self.blink_state) else "black"
         right_color = "green" if (self.right_turn and self.blink_state) else "black"
         
         self.canvas.itemconfig(self.left_blinker, fill=left_color)
         self.canvas.itemconfig(self.right_blinker, fill=right_color)
     
+    ## Update Lower Boxes
     def update_lower_boxes(self):
-        """Update lower box indicator colors based on state"""
-        # Right side indicators
         if self.brake_lining:
             self.canvas.itemconfig(self.brake_lining_box, fill="red")
         else:
@@ -939,7 +949,6 @@ class Dashboard:
         else:
             self.canvas.itemconfig(self.battery_box, fill="black")
         
-        # Left side indicators
         if self.fog_lights:
             self.canvas.itemconfig(self.fog_lights_box, fill="green")
         else:
@@ -950,8 +959,8 @@ class Dashboard:
         else:
             self.canvas.itemconfig(self.high_beams_box, fill="black")
 
+    ## Load Previous Miles From odometer.txt
     def load_odometer(self):
-        """Load the regular odometer value from file"""
         try:
             with open("odometer.txt", "r") as f:
                 miles = float(f.read().strip())
@@ -959,96 +968,73 @@ class Dashboard:
                 print(f"Loaded odometer: {miles:.1f} miles")
                 self.update_mileage_boxes(miles)
         except FileNotFoundError:
-            print("No saved odometer data, starting at 0")
+            print("No saved odometer data, starting at 0 Miles")
             self.odometer.set_miles(0)
         except Exception as e:
             print(f"Error loading odometer: {e}")
             self.odometer.set_miles(0)
     
+    ## Save Current Odometer Miles
     def save_odometer(self):
-        """Save the regular odometer value to file"""
         try:
             with open("odometer.txt", "w") as f:
                 f.write(str(self.odometer.current_miles))
             print(f"Saved odometer: {self.odometer.current_miles:.1f} miles")
         except Exception as e:
             print(f"Error saving odometer: {e}")
-
-    def update_mileage_boxes(self, miles):
-        """Update the colored mileage indicator boxes based on odometer miles"""
-        # Reset all boxes to black first
-        self.canvas.itemconfig(self.box2, fill="black")
-        self.canvas.itemconfig(self.box3, fill="black")
-        self.canvas.itemconfig(self.box4, fill="black")
-        self.canvas.itemconfig(self.box5, fill="black")
-        self.canvas.itemconfig(self.box6, fill="black")
-        self.canvas.itemconfig(self.box7, fill="black")
-        self.canvas.itemconfig(self.box8, fill="black")
-        self.canvas.itemconfig(self.box9, fill="black")
-        self.canvas.itemconfig(self.box10, fill="black")
-        
-        # Light up boxes progressively based on mileage
-        if miles >= 1000:
-            self.canvas.itemconfig(self.box2, fill="green")
-        if miles >= 2000:
-            self.canvas.itemconfig(self.box3, fill="green")
-        if miles >= 3000:
-            self.canvas.itemconfig(self.box4, fill="green")
-        if miles >= 4000:
-            self.canvas.itemconfig(self.box5, fill="green")
-        if miles >= 5000:
-            self.canvas.itemconfig(self.box6, fill="green")
-        if miles >= 6000:
-            self.canvas.itemconfig(self.box7, fill="yellow")
-        if miles >= 7000:
-            self.canvas.itemconfig(self.box8, fill="red")
-        if miles >= 8000:
-            self.canvas.itemconfig(self.box9, fill="red")
-        if miles >= 9000:
-            self.canvas.itemconfig(self.box10, fill="red")
     
+    ## Update Mileage Boxes
+    def update_mileage_boxes(self, miles):
+        if miles >= 100:
+            self.canvas.itemconfig(self.box2, fill="#3FE83F", outline="#3FE83F")
+        if miles >= 200:
+            self.canvas.itemconfig(self.box3, fill="#3FE83F", outline="#3FE83F")
+        if miles >= 300:
+            self.canvas.itemconfig(self.box4, fill="#3FE83F", outline="#3FE83F")
+        if miles >= 400:
+            self.canvas.itemconfig(self.box5, fill="#3FE83F", outline="#3FE83F")
+        if miles >= 500:
+            self.canvas.itemconfig(self.box6, fill="#3FE83F", outline="#3FE83F")
+        if miles >= 600:
+            self.canvas.itemconfig(self.box7, fill="yellow", outline="yellow")
+        if miles >= 700:
+            self.canvas.itemconfig(self.box8, fill="red", outline="red")
+        if miles >= 800:
+            self.canvas.itemconfig(self.box9, fill="red", outline="red")
+        if miles >= 900:
+            self.canvas.itemconfig(self.box10, fill="red", outline="red")
+    
+    ## Update Full Display
     def update_display(self):
-        """Main update loop - only updates things that CHANGE"""
         if not self.running:
             return
         
-        # Update only dynamic elements
         self.update_needles()
         self.update_turn_signals()
         self.update_lower_boxes()
-        
-        # Update mileage boxes based on current odometer reading
         self.update_mileage_boxes(self.odometer.current_miles)
-        
-        # Update odometer animation
         self.odometer.update_animation()
         self.trip_odometer.update_animation()
         
-        # Auto-increment both odometers based on speed
         if self.speed > 0:
-            # Convert speed (mph) to miles per frame
-            # 30 FPS, so 1 frame = 1/30 second = 1/108000 hour
-            miles_per_frame = self.speed / 38000
+            # 30 FPS, 1 frame = 1/30 second = 1/108000 hour
+            miles_per_frame = self.speed / 108000
             self.odometer.increment(miles_per_frame)
             self.trip_odometer.increment(miles_per_frame)
         
-        # Schedule next update (30 FPS)
         self.root.after(33, self.update_display)
     
+    ## Close
     def on_close(self):
         self.running = False
         self.save_odometer()  # Save odometer on exit
         self.sock.close()
         self.root.destroy()
     
+    ## Run
     def run(self):
         self.root.mainloop()
 
-
 if __name__ == "__main__":
-    print("Starting optimized dashboard...")
-    print("Listening for telemetry on UDP port 5005")
-    print("Using coords() instead of delete/create for better performance")
-    
     dashboard = Dashboard(listen_port=5005)
     dashboard.run()
