@@ -1,56 +1,187 @@
-# Gauge cluster prototype
+# E24 Digital Dash
 
-A pygame digital cluster showing speed, RPM, fuel and coolant temp, plus gear and turn signals.
-It runs on simulated data out of the box and scales to any screen (designed at 1280x480, the
-common bar-display size for dash swaps; also tested at 1920x720).
+**A Raspberry Pi digital instrument cluster for a 1980s BMW 6 Series, reading live engine data
+over CAN bus from an aftermarket ECU.**
 
-![screenshot](screenshot.png)
+![E24 cluster on simulated data](e24_screenshot.png)
 
-## Run it (Mac or Pi)
+## About this project
 
-```
-source venv/bin/activate        # your existing venv
-pip install pygame
-python cluster.py               # simulated drive, windowed
-python cluster.py --fullscreen  # on the Pi's dash screen
-```
+My BMW E24 6 Series is getting an engine swap with a FuelTech FT450/FT550 ECU. The car is from
+before cars had CAN networks, so its analog gauges can't show what the new ECU knows. I'm
+replacing the cluster with a screen that keeps the look of the original E24 dash but is driven
+by a Raspberry Pi listening to the ECU's CAN bus and the car's own wiring.
 
-Keys: `Esc`/`Q` quit, `F` toggles fullscreen. `--size 1920x720` picks another window size.
+**What I built**
 
-## Real data later
+- **A dashboard UI:** `display11 copy.py`, a Tkinter dashboard with animated needles, a rolling
+  odometer and trip meter, turn signals and warning lights, fed by UDP JSON.
+- **CAN protocol code** (being added to this repo): an implementation of FuelTech's FTCAN 2.0
+  format that builds and parses 29-bit extended CAN IDs and 8-byte payloads, plus a simulated
+  ECU and decoder that pass frames over a virtual CAN bus, so the whole data path can be tested
+  without a car.
+- **The system design:** splitting data sources (ECU over CAN, car wiring through an ADC and
+  optocouplers) from the display with a simple UDP interface, so each side can be built and
+  tested on its own.
 
-`python cluster.py --source udp` listens on UDP port 5005 (the same port your `display.py` uses)
-for JSON like:
+**Skills shown:** Python, CAN bus and binary protocol decoding (python-can), Raspberry Pi,
+GUI programming (Tkinter, pygame), UDP networking, automotive electrical integration and
+hardware planning.
 
-```
-{"speed": 62.5, "rpm": 2400, "fuel_pct": 70, "coolant_temp": 195, "gear": 4,
- "left_turn": false, "right_turn": false}
-```
+**Status:** in progress. The display runs on simulated data and the FTCAN code works on a
+virtual bus. Next is connecting to the real ECU on the bench and building the interface board
+for fuel level and warning lamps. See the [roadmap](#roadmap).
 
-`send_fake_data.py` sends that format from the simulator so you can test the path end to end.
-A CAN/FTCAN decoder only needs to send the same JSON to drive the cluster.
+---
 
-## Pi notes
-
-- On Raspberry Pi OS with a desktop this runs as-is. On Pi OS Lite (no desktop), run it from
-  the console and SDL will draw straight to the screen via KMS/DRM.
-- Units are mph and degrees F, with RPM redline at 6500. Change the constants at the top of
-  `cluster.py` to match the car.
-
-## E24 version (your artwork)
-
-`e24_cluster.py` uses your dashboard artwork (`e24_face.png`, with the black marker strokes
-cleaned off the coolant and fuel gauges) and draws live needles on top: speed, RPM, fuel
-economy, coolant and fuel. Turn signals light up in the empty middle box.
+## How it works
 
 ```
-python e24_cluster.py                  # simulated data
-python e24_cluster.py --fullscreen     # on the Pi
-python e24_cluster.py --source udp     # real data, same JSON as above (+ optional "economy" in L/100km)
+FuelTech FT450/FT550 ──CAN (FTCAN 2.0, 1 Mbit/s)──► CAN HAT ─┐
+                                                              ├─► Raspberry Pi ──► decoder ──UDP JSON :5005──► cluster on screen
+Car wiring (fuel sender, lamps, turn signals) ──► ADC / optocouplers ─┘
 ```
 
-The needle angles were measured from the ticks on the artwork, so they line up with the printed
-scales. The artwork's shape suits 1024x600 or 1280x800 screens best; on wide bar screens
-(1280x480, 1920x720) it trims the empty space above and below the gauges.
+1. **Engine data** (RPM, coolant temp, oil pressure and temp, gear, speed) comes from the
+   FuelTech ECU's CAN broadcast. The E24 has no factory CAN bus, so the ECU is the only CAN source.
+2. **Everything else** (fuel level, turn signals, high beam, warning lamps) is read from the
+   car's own wiring through an ADS1115 ADC and optocoupler board.
+3. A **decoder** turns that into small JSON packets and sends them over UDP to port 5005.
+4. The **cluster** listens on port 5005 and draws the gauges. Because the display only sees UDP
+   JSON, it can be developed and tested on a laptop with no car attached.
 
-![E24 screenshot](e24_screenshot.png)
+The Pi only ever **listens** on the ECU's CAN network. It never transmits, so it cannot upset the engine.
+
+## What's in the repo
+
+| File | What it is |
+| --- | --- |
+| `e24_cluster.py` | E24-style cluster: the original cluster artwork with live needles for speed, RPM, fuel economy, coolant and fuel, plus turn signals. Runs on simulated data or live UDP data |
+| `e24_face.png` | The E24 cluster artwork the needles are drawn on |
+| `e24_screenshot.png` | Screenshot of the cluster running |
+| `display11 copy.py` | Tkinter dashboard with rolling odometer, trip meter and warning lights. It also needs its image files (`pic.png`, `tank.png` and the warning icons) next to it |
+
+## Quick start (laptop or Pi)
+
+Needs Python 3.10 or newer.
+
+```bash
+git clone https://github.com/brodieflaherty/Digital-Dashboard.git
+cd Digital-Dashboard
+python3 -m venv venv
+source venv/bin/activate
+pip install pygame pillow python-can
+```
+
+Run the E24 cluster on simulated data:
+
+```bash
+python e24_cluster.py                 # windowed
+python e24_cluster.py --fullscreen    # on the Pi's dash screen
+python e24_cluster.py --source udp    # wait for live data on UDP port 5005
+```
+
+Keys: `Esc` or `Q` quits, `F` toggles fullscreen.
+
+### Send a test packet
+
+With the cluster running in `--source udp` mode, this sends one reading from another terminal:
+
+```bash
+python3 -c "import socket,json; socket.socket(socket.AF_INET,socket.SOCK_DGRAM).sendto(json.dumps({'speed':60,'rpm':3000}).encode(),('127.0.0.1',5005))"
+```
+
+## Data format (UDP port 5005)
+
+Anything that sends JSON like this to UDP port 5005 can drive the cluster. Every key is optional.
+
+```json
+{
+  "speed": 62.5,
+  "rpm": 2400,
+  "coolant_temp": 195,
+  "fuel_pct": 70,
+  "gear": 4,
+  "economy": 9.5,
+  "left_turn": false,
+  "right_turn": false
+}
+```
+
+| Key | Unit |
+| --- | --- |
+| `speed` | mph |
+| `rpm` | rev/min |
+| `coolant_temp` | °F |
+| `fuel_pct` | 0 to 100 |
+| `economy` | L/100 km (E24 cluster only) |
+| `left_turn`, `right_turn` | true / false |
+
+`display11 copy.py` uses the same port with slightly different keys (`oil_temp`, `fuel_level`, plus
+warning lamps such as `brake`, `oil`, `battery`, `high_beams` and `trip_reset`).
+
+## Hardware
+
+| Part | Example |
+| --- | --- |
+| Raspberry Pi | Pi 5, 4 GB (Pi 4 also fine) |
+| CAN interface (must do 1 Mbit/s) | Waveshare 2-CH CAN HAT (MCP2515), PiCAN3, or CANable 2.0 USB |
+| ADC for fuel level and spare sensors | ADS1115 4-channel I2C board |
+| Optocoupler board for lamps and pulses | 4 to 8 channel 12 V isolation board |
+| Power | 5 V 5 A automotive buck converter with ignition-sensed delayed shutdown, on a fused 3 A feed |
+| Storage | 32 GB high-endurance microSD |
+| Screen | The E24 artwork fits 1024x600 or 1280x800 best |
+
+## Setting up CAN on the Pi
+
+FTCAN 2.0 runs at **1 Mbit/s with 29-bit extended IDs**, not the 500k used on most cars.
+Bring the interface up in listen-only mode:
+
+```bash
+sudo ip link set can0 type can bitrate 1000000 listen-only on
+sudo ip link set can0 up
+candump can0          # from can-utils, to check frames are arriving
+```
+
+The FuelTech's "simplified broadcast" sends the useful channels at 100 Hz:
+
+| Message ID | Channels |
+| --- | --- |
+| 0x600 | TPS, MAP, air temp, engine temp |
+| 0x601 | Oil pressure, fuel pressure, water pressure, gear |
+| 0x602 | Exhaust O2, RPM, oil temp |
+| 0x603 | Wheel speeds |
+| 0x608 | Oil temp, transmission temp, fuel consumption, brake pressure |
+
+Reference: [FuelTech FTCAN 2.0 protocol (PDF)](https://files.fueltech.net/manual/Ingles/Protocol_FTCAN20.pdf).
+
+## Wiring and safety
+
+- Join the CAN network at the FuelTech's CAN connector with twisted pair, keeping any stub under 30 cm.
+- Check termination with everything off: about 60 Ω between CAN-H and CAN-L means it is
+  already terminated, so leave the HAT's resistor off. About 120 Ω means the Pi should add the second one.
+- **Never connect 12 V car wires to the Pi directly.** Every car signal goes through an
+  optocoupler or a voltage divider, with the Pi's 3.3 V inputs as the limit.
+- Ground at one solid point shared with the ECU ground.
+- Before driving on the road, make sure every legally required warning (charge, brake, oil
+  pressure, turn signals, high beam, speed) shows on the new display.
+
+## Roadmap
+
+- [x] E24-style cluster with live needles, running on simulated data
+- [x] UDP JSON interface between data source and display
+- [x] FTCAN 2.0 encode/decode on a virtual CAN bus (code being added to this repo)
+- [ ] Enable CAN output in FTManager and log real frames with `candump -l can0`
+- [ ] Confirm the FT450/FT550 product ID (the FTCAN code currently assumes the FT500's `0x280`)
+- [ ] Decode the simplified broadcast (0x600 to 0x608) into the cluster's JSON
+- [ ] Switch from the virtual CAN bus to the real `can0` at 1 Mbit/s
+- [ ] Build the ADC and optocoupler board for fuel level, lamps and turn signals
+- [ ] Auto-start the cluster on boot and shut down cleanly with the ignition
+- [ ] Mount the screen in the original cluster housing
+
+## Configuration
+
+Units and ranges are constants at the top of `e24_cluster.py`. The defaults are mph, °F and
+an RPM redline of 6500. Change them there to match the engine. The E24 needle positions were
+measured from the artwork's ticks (the GEOMETRY section of `e24_cluster.py`), so re-measure
+them if the artwork changes.
