@@ -7,10 +7,14 @@ over CAN bus from an aftermarket ECU.**
 
 ## About this project
 
-My BMW E24 6 Series is getting an engine swap with a FuelTech FT450/FT550 ECU. The car is from
-before cars had CAN networks, so its analog gauges can't show what the new ECU knows. I'm
-replacing the cluster with a screen that keeps the look of the original E24 dash but is driven
-by a Raspberry Pi listening to the ECU's CAN bus and the car's own wiring.
+The goal of this project is to modernize my brother's 1980s BMW E24 6 Series while keeping
+its classic look. The car is getting a new engine run by a FuelTech FT450/FT550 ECU, but its
+original analog gauges were built long before cars had data networks and can't show what the
+new ECU knows.
+
+So I'm replacing the gauge cluster with a screen that looks like the original E24 dash. Behind
+it, a Raspberry Pi reads live engine data from the ECU over CAN bus, along with signals from
+the car's own wiring, and drives the gauges in real time.
 
 **What I built**
 
