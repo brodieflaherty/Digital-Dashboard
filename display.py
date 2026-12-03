@@ -5,6 +5,9 @@ import json
 import threading
 import math
 
+# Width of the dashboard in pixels. All gauge positions are laid out for this size.
+DESIGN_WIDTH = 1370
+
 class ScrollingDigit:
     def __init__(self, canvas, x, y, width, height, bg_color="black", text_color="white"):
         self.canvas = canvas
@@ -320,12 +323,11 @@ class Dashboard:
         try:
             self.bg_image = Image.open("pic.png")
             
-            screen_width = self.root.winfo_screenwidth() - 100
-            screen_height = self.root.winfo_screenheight() - 100
-            
-            scale_width = screen_width / self.bg_image.width
-            scale_height = screen_height / self.bg_image.height
-            self.scale_factor = min(scale_width, scale_height)
+            # Every needle, light and odometer position below is in pixels for a
+            # 1370px-wide dashboard, so the background is always drawn at that size.
+            # Scaling it to the screen instead would slide the gauges out from
+            # under the needles on any screen that isn't 1470px wide.
+            self.scale_factor = DESIGN_WIDTH / self.bg_image.width
             
             new_width = int(self.bg_image.width * self.scale_factor)
             new_height = int(self.bg_image.height * self.scale_factor)
@@ -361,6 +363,12 @@ class Dashboard:
                 highlightthickness=0
             )
             self.canvas.pack()
+
+            # Center the window on the screen
+            x = max(0, (self.root.winfo_screenwidth() - new_width) // 2)
+            y = max(0, (self.root.winfo_screenheight() - new_height) // 2)
+            self.root.geometry(f"{new_width}x{new_height}+{x}+{y}")
+            self.root.resizable(False, False)
             
             self.canvas.create_image(0, 0, anchor="nw", image=self.bg_photo)
 
