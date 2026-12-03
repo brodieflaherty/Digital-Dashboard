@@ -7,18 +7,24 @@ over CAN bus from an aftermarket ECU.**
 
 ## About this project
 
-My BMW E24 6 Series is getting an engine swap with a FuelTech FT450/FT550 ECU. The car is from
-before cars had CAN networks, so its analog gauges can't show what the new ECU knows. I'm
-replacing the cluster with a screen that keeps the look of the original E24 dash but is driven
-by a Raspberry Pi listening to the ECU's CAN bus and the car's own wiring.
+The goal of this project is to modernize my brother's 1980s BMW E24 6 Series while keeping
+its classic look. The car is getting a new engine run by a FuelTech FT450/FT550 ECU, but its
+original analog gauges were built long before cars had data networks and can't show what the
+new ECU knows.
+
+So I'm replacing the gauge cluster with a screen that looks like the original E24 dash. Behind
+it, a Raspberry Pi reads live engine data from the ECU over CAN bus, along with signals from
+the car's own wiring, and drives the gauges in real time.
 
 **What I built**
 
-- **A dashboard UI:** `display11 copy.py`, a Tkinter dashboard with animated needles, a rolling
+- **A dashboard UI:** `display.py`, a Tkinter dashboard with animated needles, a rolling
   odometer and trip meter, turn signals and warning lights, fed by UDP JSON.
-- **CAN protocol code** (being added to this repo): an implementation of FuelTech's FTCAN 2.0
-  format that builds and parses 29-bit extended CAN IDs and 8-byte payloads, plus a simulated
-  ECU and decoder that pass frames over a virtual CAN bus, so the whole data path can be tested
+- **CAN protocol code:** `ftcan.py` implements FuelTech's FTCAN 2.0 format, building and
+  parsing 29-bit extended CAN IDs and 8-byte payloads.
+- **A full simulation of the data path:** an engine model driven by on-screen gas and brake
+  pedals feeds a simulated ECU, which sends FTCAN frames onto a virtual CAN bus. A decoder reads
+  them back and forwards the values over UDP to the dashboard, so everything can be tested
   without a car.
 - **The system design:** splitting data sources (ECU over CAN, car wiring through an ADC and
   optocouplers) from the display with a simple UDP interface, so each side can be built and
@@ -59,7 +65,19 @@ The Pi only ever **listens** on the ECU's CAN network. It never transmits, so it
 | `e24_cluster.py` | E24-style cluster: the original cluster artwork with live needles for speed, RPM, fuel economy, coolant and fuel, plus turn signals. Runs on simulated data or live UDP data |
 | `e24_face.png` | The E24 cluster artwork the needles are drawn on |
 | `e24_screenshot.png` | Screenshot of the cluster running |
-| `display11 copy.py` | Tkinter dashboard with rolling odometer, trip meter and warning lights. It also needs its image files (`pic.png`, `tank.png` and the warning icons) next to it |
+| `display.py` | Tkinter dashboard with animated needles, rolling odometer, trip meter and warning lights. Listens on UDP port 5005 |
+| `main.py` | Runs the full simulation: engine model, pedal controls, simulated ECU, CAN decoder and UDP sender |
+| `ftcan.py` | FTCAN 2.0 helpers: build and parse 29-bit CAN IDs and payloads |
+| `can_bus.py` | Opens the CAN bus (a virtual bus for now, the real `can0` later) |
+| `ecu.py` | Simulated FuelTech ECU that sends FTCAN frames onto the bus |
+| `decoder.py` | Reads CAN frames and decodes them into gauge values |
+| `engine.py` | Engine model that turns gas and brake input into speed, RPM, oil temp and fuel use |
+| `pedals.py` | On-screen gas and brake pedals for driving the simulation |
+| `telemetry.py` | Sends decoded values to the dashboard as UDP JSON |
+| `vehicle_controls.py` | Standalone control panel that sends data straight to the dashboard, with buttons for warning lights and trip reset |
+| `udp_sniffer.py` | Prints incoming UDP packets, for debugging |
+| `*.png` | Dashboard background, fuel tank and warning light icons, pedal images |
+| `requirements.txt` | Python dependencies |
 
 ## Quick start (laptop or Pi)
 
@@ -70,10 +88,18 @@ git clone https://github.com/brodieflaherty/Digital-Dashboard.git
 cd Digital-Dashboard
 python3 -m venv venv
 source venv/bin/activate
-pip install pygame pillow python-can
+pip install -r requirements.txt pygame
 ```
 
-Run the E24 cluster on simulated data:
+Run the full simulation: the dashboard in one terminal, the engine, ECU and CAN decoder in another.
+Hold the gas pedal to drive.
+
+```bash
+python display.py     # terminal 1: dashboard, listening on UDP 5005
+python main.py        # terminal 2: pedals -> engine -> ECU -> CAN -> decoder -> UDP
+```
+
+Or run the E24-style cluster on its own simulated data:
 
 ```bash
 python e24_cluster.py                 # windowed
@@ -117,7 +143,7 @@ Anything that sends JSON like this to UDP port 5005 can drive the cluster. Every
 | `economy` | L/100 km (E24 cluster only) |
 | `left_turn`, `right_turn` | true / false |
 
-`display11 copy.py` uses the same port with slightly different keys (`oil_temp`, `fuel_level`, plus
+`display.py` uses the same port with slightly different keys (`oil_temp`, `fuel_level`, plus
 warning lamps such as `brake`, `oil`, `battery`, `high_beams` and `trip_reset`).
 
 ## Hardware
@@ -170,11 +196,11 @@ Reference: [FuelTech FTCAN 2.0 protocol (PDF)](https://files.fueltech.net/manual
 
 - [x] E24-style cluster with live needles, running on simulated data
 - [x] UDP JSON interface between data source and display
-- [x] FTCAN 2.0 encode/decode on a virtual CAN bus (code being added to this repo)
+- [x] FTCAN 2.0 encode/decode on a virtual CAN bus
 - [ ] Enable CAN output in FTManager and log real frames with `candump -l can0`
-- [ ] Confirm the FT450/FT550 product ID (the FTCAN code currently assumes the FT500's `0x280`)
+- [ ] Confirm the FT450/FT550 product ID (`ftcan.py` currently assumes the FT500's `0x280`)
 - [ ] Decode the simplified broadcast (0x600 to 0x608) into the cluster's JSON
-- [ ] Switch from the virtual CAN bus to the real `can0` at 1 Mbit/s
+- [ ] Switch `can_bus.py` from the virtual bus to the real `can0` at 1 Mbit/s
 - [ ] Build the ADC and optocoupler board for fuel level, lamps and turn signals
 - [ ] Auto-start the cluster on boot and shut down cleanly with the ignition
 - [ ] Mount the screen in the original cluster housing
