@@ -2,19 +2,26 @@
 E24-style gauge cluster: your dashboard artwork (e24_face.png) with live
 needles drawn on top.
 
-    python e24_cluster.py                  # simulated data, windowed
-    python e24_cluster.py --fullscreen     # on the Pi's screen
+    python e24_cluster.py                  # drive it yourself with the control panel
+    python e24_cluster.py --source sim     # watch a built-in demo drive
     python e24_cluster.py --source udp     # real data on UDP port 5005
+    python e24_cluster.py --fullscreen     # on the Pi's screen
 
 Needles: speedometer (mph), tachometer, fuel economy (L/100km, bottom of
-the tach), coolant temperature and fuel level. Turn signal arrows light up
-in the empty box in the middle.
+the tach), coolant temperature and fuel level. Turn signal arrows, the
+odometer and trip meter share the empty box in the middle, and the warning
+lamps sit along the bottom of the middle panel.
+
+In the default "drive" mode a control panel (controls.py) sits under the
+cluster: the pedals drive the engine model, whose data goes through the
+simulated ECU and CAN bus before it reaches the needles (see drive.py).
 
 Every needle position comes from tick angles measured on the artwork, so
 the needles line up with the printed scales. If you change the artwork,
 re-measure the constants in the GEOMETRY section.
 
-Keys: ESC or Q quits, F toggles fullscreen.
+Keys: ESC or Q quits, F toggles fullscreen. The control panel's keys are
+listed in controls.py.
 """
 
 import argparse
@@ -27,8 +34,12 @@ import threading
 import pygame
 import pygame.gfxdraw
 
+from controls import PANEL_H, WARNINGS, ControlPanel
 
-FACE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e24_face.png")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FACE_FILE = os.path.join(HERE, "e24_face.png")
+ODOMETER_FILE = os.path.join(HERE, "odometer.txt")
 
 # ---------------------------------------------------------------- GEOMETRY
 # All positions are in pixels on e24_face.png (4054 x 2375). Angles are in
@@ -58,6 +69,19 @@ FUEL_SCALE = [(0, 116.5), (25, 102.9), (50, 83.0), (75, 73.0), (100, 63.6)]     
 # Empty box in the middle panel used for turn signals
 TURN_LEFT = (1760, 1201)
 TURN_RIGHT = (2300, 1201)
+
+# Odometer and trip meter, between the turn arrows
+ODO_CENTER = (2030, 1168)
+TRIP_CENTER = (2030, 1236)
+ODO_TEXT_H = 62
+ODO_COLOR = (235, 235, 235)
+
+# Row of warning lamps under the fuel gauge (middle panel spans x 1643-2421)
+LAMP_ROW_Y = 1756
+LAMP_X0, LAMP_X1 = 1643, 2421
+LAMP_SIZE = 86
+LAMP_ICONS = {"battery": "battery.png", "oil": "tank.png",
+              "fog_lights": "fog_lights.png", "high_beams": "high_beams.png"}
 
 NEEDLE_COLOR = (255, 85, 25)     # BMW orange-red
 TURN_COLOR = (40, 220, 90)
@@ -180,6 +204,8 @@ class UdpSource:
         self.values = {"speed": 0, "rpm": 0, "fuel_pct": 0, "coolant_temp": COOLANT_MIN,
                        "gear": None, "left_turn": False, "right_turn": False,
                        "economy": None}
+        self.values.update({key: False for key, _, _ in WARNINGS})
+        self.trip_reset = False
         self.lock = threading.Lock()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", port))
@@ -201,17 +227,46 @@ class UdpSource:
                 for key in self.values:
                     if key in packet:
                         self.values[key] = packet[key]
+                if packet.get("trip_reset"):
+                    self.trip_reset = True
 
     def update(self, dt):
         pass
 
     def snapshot(self):
         with self.lock:
-            return dict(self.values)
+            snap = dict(self.values)
+            snap["trip_reset"], self.trip_reset = self.trip_reset, False
+            return snap
 
     def close(self):
         self.running = False
         self.sock.close()
+
+
+class DriveSource:
+    """You drive: the control panel's pedals feed the engine model, and its
+    data reaches the cluster through the simulated ECU and CAN bus."""
+
+    def __init__(self):
+        from drive import DrivePipeline, display_packet, panel_readout
+        self._packet, self._readout = display_packet, panel_readout
+        self.panel = ControlPanel()
+        self.pipeline = DrivePipeline()
+        self.packet = {}
+
+    def update(self, dt):
+        self.pipeline.step(dt, self.panel.throttle, self.panel.brake)
+        self.packet = self._packet(self.pipeline.decoded, self.panel)
+        self.panel.readout = self._readout(self.packet)
+
+    def snapshot(self):
+        snap = dict(self.packet)
+        snap["trip_reset"] = self.panel.consume_trip_reset()
+        return snap
+
+    def close(self):
+        self.pipeline.close()
 
 
 class Smoothed:
@@ -224,18 +279,63 @@ class Smoothed:
         return self.value
 
 
+def make_lamp_icon(key, size):
+    """White icon for a warning lamp, `size` pixels square. Uses the PNG icons
+    where the repo has one and draws the rest."""
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    if key in LAMP_ICONS:
+        try:
+            img = pygame.image.load(os.path.join(HERE, LAMP_ICONS[key])).convert_alpha()
+        except (pygame.error, FileNotFoundError):
+            img = None
+        if img:
+            w, h = img.get_size()
+            k = size * 0.9 / max(w, h)
+            img = pygame.transform.smoothscale(img, (max(1, round(w * k)), max(1, round(h * k))))
+            surf.blit(img, img.get_rect(center=(size / 2, size / 2)))
+            return surf
+    white = (255, 255, 255)
+    c = size // 2
+    r = round(size * 0.30)
+    line = max(1, round(size * 0.07))
+    pygame.draw.circle(surf, white, (c, c), r, line)
+    # Brackets either side of the ring, as on real brake lamps
+    arc_box = pygame.Rect(0, 0, round(size * 0.86), round(size * 0.86))
+    arc_box.center = (c, c)
+    pygame.draw.arc(surf, white, arc_box, math.radians(120), math.radians(240), line)
+    pygame.draw.arc(surf, white, arc_box, math.radians(-60), math.radians(60), line)
+    label = {"brake": "!", "park_brake": "P", "anti_lock": "ABS"}.get(key)
+    if label:
+        font = pygame.font.Font(None, max(8, round(size * (0.32 if len(label) > 1 else 0.5))))
+        text = font.render(label, True, white)
+        surf.blit(text, text.get_rect(center=(c, c + 1)))
+    else:  # brake lining: dashed ring
+        for i in range(0, 360, 45):
+            a = math.radians(i)
+            pygame.draw.circle(surf, white, (c + math.cos(a) * r * 0.55, c + math.sin(a) * r * 0.55),
+                               max(1, line // 2 + 1))
+    return surf
+
+
+def tint(surface, color, alpha=255):
+    out = surface.copy()
+    out.fill((*color, alpha), special_flags=pygame.BLEND_RGBA_MULT)
+    return out
+
+
 class E24Cluster:
-    def __init__(self, size, fullscreen, source):
+    def __init__(self, size, fullscreen, source, save_odometer=False):
         pygame.init()
         pygame.display.set_caption("E24 Cluster")
         self.windowed_size = size
+        self.source = source
+        self.panel = getattr(source, "panel", None)
         if fullscreen:
             self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-            pygame.mouse.set_visible(False)
+            pygame.mouse.set_visible(self.panel is not None)
         else:
             self.screen = pygame.display.set_mode(size)
         self.face_src = pygame.image.load(FACE_FILE).convert()
-        self.source = source
         self.clock = pygame.time.Clock()
         self.blink_time = 0.0
 
@@ -244,12 +344,40 @@ class E24Cluster:
         self.economy = Smoothed(35.0, rate=3.0)
         self.coolant = Smoothed(100.0, rate=2.0)
         self.fuel = Smoothed(0.0, rate=2.0)
+
+        self.save_odometer = save_odometer
+        self.odometer = self._load_odometer()
+        self.trip = 0.0
+        self.since_save = 0.0
         self._fit_to_screen()
 
+    # ------------------------------------------------------------ odometer
+
+    def _load_odometer(self):
+        try:
+            with open(ODOMETER_FILE) as f:
+                return float(f.read().strip())
+        except (OSError, ValueError):
+            return 0.0
+
+    def _store_odometer(self):
+        if not self.save_odometer:
+            return
+        try:
+            with open(ODOMETER_FILE, "w") as f:
+                f.write(f"{self.odometer:.1f}")
+        except OSError as e:
+            print(f"Could not save odometer: {e}")
+
+    # ------------------------------------------------------------ layout
+
     def _fit_to_screen(self):
-        """Scale the artwork to the screen, trimming the empty space above
-        and below the gauges on wide screens."""
-        w, h = self.screen.get_size()
+        """Scale the artwork to the screen (above the control panel, if there
+        is one), trimming the empty space above and below the gauges."""
+        sw, sh = self.screen.get_size()
+        panel_h = PANEL_H if self.panel else 0
+        self.panel_rect = pygame.Rect(0, sh - panel_h, sw, panel_h)
+        w, h = sw, sh - panel_h
         view_h = min(FACE_H, max(CONTENT_MIN_H, FACE_W * h / w))
         top = max(0, min(FACE_H - view_h, CONTENT_CENTER_Y - view_h / 2))
         s = min(w / FACE_W, h / view_h)
@@ -260,6 +388,14 @@ class E24Cluster:
         # Maps artwork coordinates to screen coordinates
         self.ox = self.face_pos[0]
         self.oy = self.face_pos[1] - top * s
+
+        lamp_px = max(8, round(LAMP_SIZE * s))
+        self.lamps = {}
+        for key, _, color in WARNINGS:
+            icon = make_lamp_icon(key, lamp_px)
+            self.lamps[key] = (tint(icon, color), tint(icon, (90, 90, 95), 70))
+        self.odo_font = pygame.font.Font(None, max(8, round(ODO_TEXT_H * s)))
+        self.trip_font = pygame.font.Font(None, max(8, round(ODO_TEXT_H * 0.8 * s)))
 
     def to_screen(self, x, y):
         return self.ox + x * self.s, self.oy + y * self.s
@@ -332,6 +468,33 @@ class E24Cluster:
             if data.get("right_turn"):
                 self.turn_arrow(TURN_RIGHT, 1)
 
+        self.draw_odometer(data, dt)
+        self.draw_lamps(data)
+
+    def draw_odometer(self, data, dt):
+        if data.get("trip_reset"):
+            self.trip = 0.0
+        miles = max(0.0, float(data.get("speed") or 0)) * dt / 3600
+        self.odometer += miles
+        self.trip = (self.trip + miles) % 1000
+        self.since_save += dt
+        if self.since_save > 30:
+            self._store_odometer()
+            self.since_save = 0.0
+
+        odo = self.odo_font.render(f"{int(self.odometer) % 1000000:06d}", True, ODO_COLOR)
+        self.screen.blit(odo, odo.get_rect(center=self.to_screen(*ODO_CENTER)))
+        trip = self.trip_font.render(f"TRIP {self.trip:5.1f}", True, ODO_COLOR)
+        self.screen.blit(trip, trip.get_rect(center=self.to_screen(*TRIP_CENTER)))
+
+    def draw_lamps(self, data):
+        step = (LAMP_X1 - LAMP_X0) / len(WARNINGS)
+        for i, (key, _, _) in enumerate(WARNINGS):
+            lit, unlit = self.lamps[key]
+            icon = lit if data.get(key) else unlit
+            center = self.to_screen(LAMP_X0 + step * (i + 0.5), LAMP_ROW_Y)
+            self.screen.blit(icon, icon.get_rect(center=center))
+
     # ------------------------------------------------------------ main loop
 
     def run(self, max_frames=None, screenshot=None):
@@ -342,6 +505,8 @@ class E24Cluster:
             if max_frames is not None:
                 dt = 1 / 60  # deterministic stepping for headless runs
             for event in pygame.event.get():
+                if self.panel and self.panel.handle_event(event):
+                    continue
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.KEYDOWN:
@@ -352,6 +517,8 @@ class E24Cluster:
 
             self.source.update(dt)
             self.draw(self.source.snapshot(), dt)
+            if self.panel:
+                self.panel.draw(self.screen, self.panel_rect, dt)
             pygame.display.flip()
 
             frames += 1
@@ -361,6 +528,7 @@ class E24Cluster:
         if screenshot:
             pygame.image.save(self.screen, screenshot)
             print(f"Saved {screenshot}")
+        self._store_odometer()
         pygame.quit()
 
     def _toggle_fullscreen(self):
@@ -369,7 +537,7 @@ class E24Cluster:
             pygame.mouse.set_visible(True)
         else:
             self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-            pygame.mouse.set_visible(False)
+            pygame.mouse.set_visible(self.panel is not None)
         self._fit_to_screen()
 
 
@@ -380,21 +548,31 @@ def parse_size(text):
 
 def main():
     parser = argparse.ArgumentParser(description="E24-style gauge cluster")
-    parser.add_argument("--size", type=parse_size, default=(1366, 800),
-                        help="window size, e.g. 1366x800, 1024x600 or 1280x480")
+    parser.add_argument("--size", type=parse_size,
+                        help="window size, e.g. 1280x760, 1366x800 or 1024x600 "
+                             "(default 1280x760 with the control panel, 1366x800 without)")
     parser.add_argument("--fullscreen", action="store_true", help="fill the whole screen")
-    parser.add_argument("--source", choices=["sim", "udp"], default="sim",
-                        help="sim = built-in fake drive, udp = JSON packets on --port")
+    parser.add_argument("--source", choices=["drive", "sim", "udp"], default="drive",
+                        help="drive = you drive with the control panel (default), "
+                             "sim = built-in demo drive, udp = JSON packets on --port")
     parser.add_argument("--port", type=int, default=5005, help="UDP port for --source udp")
     parser.add_argument("--frames", type=int, help="render this many frames then exit (testing)")
     parser.add_argument("--screenshot", help="save the last frame to this PNG on exit")
     args = parser.parse_args()
 
-    source = SimulatedCar() if args.source == "sim" else UdpSource(args.port)
+    if args.source == "drive":
+        source = DriveSource()
+    elif args.source == "sim":
+        source = SimulatedCar()
+    else:
+        source = UdpSource(args.port)
+    size = args.size or ((1280, 760) if args.source == "drive" else (1366, 800))
     try:
-        E24Cluster(args.size, args.fullscreen, source).run(args.frames, args.screenshot)
+        # Only real data (UDP from the car) moves the saved odometer
+        E24Cluster(size, args.fullscreen, source,
+                   save_odometer=args.source == "udp").run(args.frames, args.screenshot)
     finally:
-        if isinstance(source, UdpSource):
+        if hasattr(source, "close"):
             source.close()
 
 

@@ -3,7 +3,7 @@
 **A Raspberry Pi digital instrument cluster for a 1980s BMW 6 Series, reading live engine data
 over CAN bus from an aftermarket ECU.**
 
-![E24 cluster on simulated data](e24_screenshot.png)
+![E24 cluster with the vehicle controls](e24_screenshot.png)
 
 ## About this project
 
@@ -18,20 +18,21 @@ the car's own wiring, and drives the gauges in real time.
 
 **What I built**
 
-- **A dashboard UI:** `display.py`, a Tkinter dashboard with animated needles, a rolling
-  odometer and trip meter, turn signals and warning lights, fed by UDP JSON.
+- **A dashboard UI:** `e24_cluster.py`, a pygame recreation of the original E24 cluster with
+  live needles, odometer, trip meter, turn signals and warning lamps, fed by CAN data or UDP JSON.
+- **Vehicle controls:** `controls.py`, a pygame panel with gas and brake pedals, a turn signal
+  stalk, warning lamp switches and a trip reset, shown under the cluster by default.
 - **CAN protocol code:** `ftcan.py` implements FuelTech's FTCAN 2.0 format, building and
   parsing 29-bit extended CAN IDs and 8-byte payloads.
-- **A full simulation of the data path:** an engine model driven by on-screen gas and brake
-  pedals feeds a simulated ECU, which sends FTCAN frames onto a virtual CAN bus. A decoder reads
-  them back and forwards the values over UDP to the dashboard, so everything can be tested
-  without a car.
+- **A full simulation of the data path:** an engine model driven by the on-screen pedals
+  feeds a simulated ECU, which sends FTCAN frames onto a virtual CAN bus. A decoder reads them
+  back and drives the gauges, so everything can be tested without a car.
 - **The system design:** splitting data sources (ECU over CAN, car wiring through an ADC and
   optocouplers) from the display with a simple UDP interface, so each side can be built and
   tested on its own.
 
 **Skills shown:** Python, CAN bus and binary protocol decoding (python-can), Raspberry Pi,
-GUI programming (Tkinter, pygame), UDP networking, automotive electrical integration and
+GUI programming (pygame), UDP networking, automotive electrical integration and
 hardware planning.
 
 **Status:** in progress. The display runs on simulated data and the FTCAN code works on a
@@ -62,21 +63,20 @@ The Pi only ever **listens** on the ECU's CAN network. It never transmits, so it
 
 | File | What it is |
 | --- | --- |
-| `e24_cluster.py` | E24-style cluster: the original cluster artwork with live needles for speed, RPM, fuel economy, coolant and fuel, plus turn signals. Runs on simulated data or live UDP data |
-| `e24_face.png` | The E24 cluster artwork the needles are drawn on |
-| `e24_screenshot.png` | Screenshot of the cluster running |
-| `display.py` | Tkinter dashboard with animated needles, rolling odometer, trip meter and warning lights. Listens on UDP port 5005 |
-| `main.py` | Runs the full simulation: engine model, pedal controls, simulated ECU, CAN decoder and UDP sender |
+| `main.py` | Runs everything in one window: the E24 cluster with the vehicle controls underneath |
+| `e24_cluster.py` | E24-style cluster: the original cluster artwork with live needles for speed, RPM, fuel economy, coolant and fuel, plus turn signals, warning lamps, odometer and trip meter. Driven by the control panel (default), a demo drive, or live UDP data |
+| `controls.py` | The vehicle control panel: gas and brake pedals, turn signal stalk, warning lamp switches, trip reset |
+| `drive.py` | Connects the panel to the simulated data path: pedals, engine, ECU, CAN bus, decoder |
+| `vehicle_controls.py` | The control panel in its own window, sending to a display over UDP (for example the Pi) |
 | `ftcan.py` | FTCAN 2.0 helpers: build and parse 29-bit CAN IDs and payloads |
 | `can_bus.py` | Opens the CAN bus (a virtual bus for now, the real `can0` later) |
 | `ecu.py` | Simulated FuelTech ECU that sends FTCAN frames onto the bus |
 | `decoder.py` | Reads CAN frames and decodes them into gauge values |
 | `engine.py` | Engine model that turns gas and brake input into speed, RPM, oil temp and fuel use |
-| `pedals.py` | On-screen gas and brake pedals for driving the simulation |
-| `telemetry.py` | Sends decoded values to the dashboard as UDP JSON |
-| `vehicle_controls.py` | Standalone control panel that sends data straight to the dashboard, with buttons for warning lights and trip reset |
+| `telemetry.py` | Sends decoded values to a display as UDP JSON |
+| `display.py` | The earlier Tkinter dashboard with a rolling odometer. Listens on UDP port 5005 |
 | `udp_sniffer.py` | Prints incoming UDP packets, for debugging |
-| `*.png` | Dashboard background, fuel tank and warning light icons, pedal images |
+| `*.png` | Cluster artwork, warning lamp icons, pedal and stalk images |
 | `requirements.txt` | Python dependencies |
 
 ## Quick start (laptop or Pi)
@@ -88,26 +88,39 @@ git clone https://github.com/brodieflaherty/Digital-Dashboard.git
 cd Digital-Dashboard
 python3 -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt pygame
+pip install -r requirements.txt
+python main.py
 ```
 
-Run the full simulation: the dashboard in one terminal, the engine, ECU and CAN decoder in another.
-Hold the gas pedal to drive.
+That opens the E24 cluster with the vehicle controls underneath. The pedals drive the engine
+model, and its data reaches the gauges through the simulated ECU, the virtual CAN bus and
+the decoder, the same path real data will take in the car.
+
+| Control | Mouse | Keys |
+| --- | --- | --- |
+| Gas / brake | click and hold a pedal | hold `Up` / `Down` |
+| Turn signals | click the stalk up (right) or down (left) | `Left` / `Right`, press again to cancel |
+| Warning lamps | click a switch | `1` to `8` |
+| Trip reset | Reset Trip button | `T` |
+| Fullscreen / quit | | `F` / `Esc` or `Q` |
+
+Other ways to run the cluster:
 
 ```bash
-python display.py     # terminal 1: dashboard, listening on UDP 5005
-python main.py        # terminal 2: pedals -> engine -> ECU -> CAN -> decoder -> UDP
+python e24_cluster.py --source sim     # watch a built-in demo drive, no controls
+python e24_cluster.py --source udp     # wait for live data on UDP port 5005 (the car)
+python e24_cluster.py --fullscreen     # on the Pi's dash screen
 ```
 
-Or run the E24-style cluster on its own simulated data:
+To drive the Pi's screen from a laptop, run the cluster on the Pi with `--source udp` and the
+controls on the laptop:
 
 ```bash
-python e24_cluster.py                 # windowed
-python e24_cluster.py --fullscreen    # on the Pi's dash screen
-python e24_cluster.py --source udp    # wait for live data on UDP port 5005
+python vehicle_controls.py 192.168.1.183    # the Pi's IP address
 ```
 
-Keys: `Esc` or `Q` quits, `F` toggles fullscreen.
+The saved odometer (`odometer.txt`) only counts miles from real data (`--source udp`), so test
+drives don't add to the car's mileage.
 
 ### Send a test packet
 
@@ -142,9 +155,11 @@ Anything that sends JSON like this to UDP port 5005 can drive the cluster. Every
 | `fuel_pct` | 0 to 100 |
 | `economy` | L/100 km (E24 cluster only) |
 | `left_turn`, `right_turn` | true / false |
+| `brake`, `park_brake`, `anti_lock`, `brake_lining`, `oil`, `battery`, `fog_lights`, `high_beams` | true / false (warning lamps) |
+| `trip_reset` | true resets the trip meter |
 
-`display.py` uses the same port with slightly different keys (`oil_temp`, `fuel_level`, plus
-warning lamps such as `brake`, `oil`, `battery`, `high_beams` and `trip_reset`).
+`display.py` uses the same port with slightly different keys (`oil_temp`, `fuel_level`).
+`vehicle_controls.py` sends both sets, so it works with either display.
 
 ## Hardware
 
