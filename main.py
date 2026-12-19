@@ -1,37 +1,17 @@
-import time
-import threading
-from engine import Engine
-from pedals import PedalGUI
-from ecu import ECU
-from decoder import Decoder
-from telemetry import TelemetrySender
+"""
+Runs the whole simulation in one window: the E24 cluster on top, the vehicle
+controls underneath.
 
-DT = 0.02  # 50 Hz
+    pedals -> engine -> simulated ECU -> virtual CAN bus -> decoder -> cluster
 
-def main():
-    engine = Engine()
-    ecu = ECU()
-    telemetry = TelemetrySender("localhost", 5005) # RASPBERRY PI IP 192.168.1.183
+    python main.py                 # windowed
+    python main.py --fullscreen
 
-    decoder = Decoder(on_snapshot=telemetry.send)
+Takes the same options as e24_cluster.py (this is e24_cluster.py's default
+"drive" mode).
+"""
 
-    def loop():
-        last = time.time()
-        while True:
-            now = time.time()
-            dt = now - last
-            last = now
-
-            engine.step(dt)
-            ecu.send_snapshot(engine.snapshot())
-            decoder.poll()
-
-            time.sleep(DT)
-
-    threading.Thread(target=loop, daemon=True).start()
-
-    gui = PedalGUI(engine)
-    gui.run()
+import e24_cluster
 
 if __name__ == "__main__":
-    main()
+    e24_cluster.main()
