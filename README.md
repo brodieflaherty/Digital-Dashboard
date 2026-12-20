@@ -19,7 +19,7 @@ the car's own wiring, and drives the gauges in real time.
 **What I built**
 
 - **A dashboard UI:** `e24_cluster.py`, a pygame recreation of the original E24 cluster with
-  live needles, odometer, trip meter, turn signals and warning lamps, fed by CAN data or UDP JSON.
+  live needles, a rolling odometer and trip meter, turn signals and warning lamps, fed by CAN data or UDP JSON.
 - **Vehicle controls:** `controls.py`, a pygame panel with gas and brake pedals, a turn signal
   stalk, warning lamp switches and a trip reset, shown under the cluster by default.
 - **CAN protocol code:** `ftcan.py` implements FuelTech's FTCAN 2.0 format, building and
@@ -65,6 +65,7 @@ The Pi only ever **listens** on the ECU's CAN network. It never transmits, so it
 | --- | --- |
 | `main.py` | Runs everything in one window: the E24 cluster with the vehicle controls underneath |
 | `e24_cluster.py` | E24-style cluster: the original cluster artwork with live needles for speed, RPM, fuel economy, coolant and fuel, plus turn signals, warning lamps, odometer and trip meter. Driven by the control panel (default), a demo drive, or live UDP data |
+| `odometer.py` | Rolling odometer and trip meter digits for the cluster, ported from `display.py` |
 | `controls.py` | The vehicle control panel: gas and brake pedals, turn signal stalk, warning lamp switches, trip reset |
 | `drive.py` | Connects the panel to the simulated data path: pedals, engine, ECU, CAN bus, decoder |
 | `vehicle_controls.py` | The control panel in its own window, sending to a display over UDP (for example the Pi) |
