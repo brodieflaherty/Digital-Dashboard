@@ -8,9 +8,10 @@ needles drawn on top.
     python e24_cluster.py --fullscreen     # on the Pi's screen
 
 Needles: speedometer (mph), tachometer, fuel economy (L/100km, bottom of
-the tach), coolant temperature and fuel level. Turn signal arrows, the
-odometer and trip meter share the empty box in the middle, and the warning
-lamps sit along the bottom of the middle panel.
+the tach), coolant temperature and fuel level. The rolling odometer and trip
+meter sit in the speedometer below the hub (odometer.py), the turn signal
+arrows light up in the empty box in the middle, and the warning lamps sit
+along the bottom of the middle panel.
 
 In the default "drive" mode a control panel (controls.py) sits under the
 cluster: the pedals drive the engine model, whose data goes through the
@@ -35,6 +36,7 @@ import pygame
 import pygame.gfxdraw
 
 from controls import PANEL_H, WARNINGS, ControlPanel
+from odometer import RollingCounter
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -70,11 +72,11 @@ FUEL_SCALE = [(0, 116.5), (25, 102.9), (50, 83.0), (75, 73.0), (100, 63.6)]     
 TURN_LEFT = (1760, 1201)
 TURN_RIGHT = (2300, 1201)
 
-# Odometer and trip meter, between the turn arrows
-ODO_CENTER = (2030, 1168)
-TRIP_CENTER = (2030, 1236)
-ODO_TEXT_H = 62
-ODO_COLOR = (235, 235, 235)
+# Rolling odometer and trip meter, in the speedometer below the needle hub
+# like the real E24 (artwork pixels)
+ODO_CENTER = (762, 1292)
+TRIP_CENTER = (762, 1404)
+ODO_DIGIT_W, ODO_DIGIT_H = 56, 84
 
 # Row of warning lamps under the fuel gauge (middle panel spans x 1643-2421)
 LAMP_ROW_Y = 1756
@@ -348,6 +350,8 @@ class E24Cluster:
         self.save_odometer = save_odometer
         self.odometer = self._load_odometer()
         self.trip = 0.0
+        self.odo_digits = RollingCounter(6, value=self.odometer)
+        self.trip_digits = RollingCounter(4, tenths=True)
         self.since_save = 0.0
         self._fit_to_screen()
 
@@ -394,8 +398,6 @@ class E24Cluster:
         for key, _, color in WARNINGS:
             icon = make_lamp_icon(key, lamp_px)
             self.lamps[key] = (tint(icon, color), tint(icon, (90, 90, 95), 70))
-        self.odo_font = pygame.font.Font(None, max(8, round(ODO_TEXT_H * s)))
-        self.trip_font = pygame.font.Font(None, max(8, round(ODO_TEXT_H * 0.8 * s)))
 
     def to_screen(self, x, y):
         return self.ox + x * self.s, self.oy + y * self.s
@@ -451,6 +453,7 @@ class E24Cluster:
 
         self.screen.fill(HUB_COLOR)
         self.screen.blit(self.face, self.face_pos)
+        self.draw_odometer(data, dt)
 
         self.needle(COOLANT_PIVOT, interp(COOLANT_SCALE, coolant), 400, 548, 14, 7)
         self.needle(FUEL_PIVOT, interp(FUEL_SCALE, fuel), 400, 548, 14, 7)
@@ -468,7 +471,6 @@ class E24Cluster:
             if data.get("right_turn"):
                 self.turn_arrow(TURN_RIGHT, 1)
 
-        self.draw_odometer(data, dt)
         self.draw_lamps(data)
 
     def draw_odometer(self, data, dt):
@@ -482,10 +484,13 @@ class E24Cluster:
             self._store_odometer()
             self.since_save = 0.0
 
-        odo = self.odo_font.render(f"{int(self.odometer) % 1000000:06d}", True, ODO_COLOR)
-        self.screen.blit(odo, odo.get_rect(center=self.to_screen(*ODO_CENTER)))
-        trip = self.trip_font.render(f"TRIP {self.trip:5.1f}", True, ODO_COLOR)
-        self.screen.blit(trip, trip.get_rect(center=self.to_screen(*TRIP_CENTER)))
+        self.odo_digits.set_value(self.odometer % 1000000)
+        self.trip_digits.set_value(self.trip)
+        self.odo_digits.update(dt)
+        self.trip_digits.update(dt)
+        w, h = round(ODO_DIGIT_W * self.s), round(ODO_DIGIT_H * self.s)
+        self.odo_digits.draw(self.screen, self.to_screen(*ODO_CENTER), w, h)
+        self.trip_digits.draw(self.screen, self.to_screen(*TRIP_CENTER), w, h)
 
     def draw_lamps(self, data):
         step = (LAMP_X1 - LAMP_X0) / len(WARNINGS)
